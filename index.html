@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>2026 新年快乐</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: sans-serif; }
+        canvas { display: block; }
+        
+        /* --- 启动屏幕样式 --- */
+        #start-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #000;
+            z-index: 999; /* 最顶层 */
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            transition: opacity 1.5s ease; /* 淡出动画 */
+        }
+        
+        #start-screen.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .start-title {
+            color: #fff;
+            font-size: 24px;
+            margin-bottom: 40px;
+            letter-spacing: 2px;
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+            animation: pulse 2s infinite;
+        }
+
+        #start-btn {
+            padding: 15px 50px;
+            font-size: 20px;
+            border-radius: 30px;
+            border: 2px solid #ffbc00;
+            background: transparent;
+            color: #ffbc00;
+            cursor: pointer;
+            box-shadow: 0 0 20px rgba(255, 188, 0, 0.3);
+            transition: all 0.3s;
+        }
+
+        #start-btn:hover {
+            background: #ffbc00;
+            color: #000;
+            box-shadow: 0 0 40px rgba(255, 188, 0, 0.6);
+            transform: scale(1.1);
+        }
+
+        /* --- 原有样式 --- */
+        #wish-container {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 80%;
+            max-width: 400px;
+            display: flex;
+            gap: 10px;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 2s ease;
+            z-index: 100;
+        }
+        
+        #wish-container.visible {
+            opacity: 1;
+            pointer-events: all;
+        }
+
+        input {
+            flex: 1;
+            padding: 12px;
+            border-radius: 25px;
+            border: 1px solid rgba(255, 215, 0, 0.5);
+            background: rgba(0, 0, 0, 0.6);
+            color: #fff;
+            outline: none;
+            text-align: center;
+            font-size: 16px;
+        }
+        
+        #wish-btn-submit {
+            padding: 10px 20px;
+            border-radius: 25px;
+            border: none;
+            background: linear-gradient(45deg, #ffbc00, #ff0055);
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        #hint {
+            position: absolute;
+            top: 20px;
+            width: 100%;
+            text-align: center;
+            color: rgba(255, 255, 255, 0.3);
+            font-size: 12px;
+            pointer-events: none;
+            opacity: 0; /* 初始隐藏，开始后显示 */
+            transition: opacity 1s;
+        }
+
+        #music-btn {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 40px;
+            height: 40px;
+            background: rgba(0, 0, 0, 0.5);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 200;
+            font-size: 20px;
+            opacity: 0; /* 初始隐藏 */
+            transition: opacity 1s;
+        }
+        
+        #music-btn.playing {
+            animation: rotate 3s linear infinite;
+            border-color: #ffbc00;
+            color: #ffbc00;
+        }
+        
+        @keyframes rotate { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        @keyframes pulse { 0% { opacity: 0.6; } 50% { opacity: 1; } 100% { opacity: 0.6; } }
+
+    </style>
+</head>
+<body>
+    <audio id="bgm" loop>
+        <source src="https://music.163.com/song/media/outer/url?id=479407350.mp3" type="audio/mpeg">
+    </audio>
+
+    <div id="start-screen">
+        <div class="start-title">准备开启新年惊喜了吗</div>
+        <button id="start-btn">开启</button>
+    </div>
+
+    <div id="hint">双击屏幕跳过倒计时 / Double Click to Skip</div>
+    <div id="music-btn">🎵</div>
+
+    <canvas id="canvas"></canvas>
+    
+    <div id="wish-container">
+        <input type="text" id="wish-input" placeholder="输入2026新年愿望..." maxlength="12">
+        <button id="wish-btn-submit">许愿</button>
+    </div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const startScreen = document.getElementById('start-screen');
+const startBtn = document.getElementById('start-btn');
+const wishContainer = document.getElementById('wish-container');
+const wishInput = document.getElementById('wish-input');
+const wishBtnSubmit = document.getElementById('wish-btn-submit');
+const musicBtn = document.getElementById('music-btn');
+const hintDiv = document.getElementById('hint');
+const bgm = document.getElementById('bgm');
+
+let width, height;
+let particles = [];
+let fireworks = [];
+let lanterns = [];
+let stars = [];
+
+// 状态机: -1=等待启动, 0=倒计时, 1=爆发, 2=孔明灯
+let sceneState = -1; 
+let countdownNum = 10; 
+let lastTime = 0;
+let explosionTimer = 0;
+let musicStarted = false;
+
+const defaultWishes = ["2026快乐", "身体健康", "暴富", "顺利毕业", "平安喜乐", "万事胜意", "好运连连", "心想事成", "不脱发", "变瘦变美"];
+
+// --- 启动逻辑 (新增) ---
+startBtn.addEventListener('click', () => {
+    // 1. 隐藏启动屏
+    startScreen.classList.add('hidden');
+    // 2. 显示UI元素
+    musicBtn.style.opacity = 1;
+    hintDiv.style.opacity = 1;
+    // 3. 播放音乐
+    if (bgm.paused) {
+        bgm.play().then(() => {
+            musicBtn.classList.add('playing');
+            musicStarted = true;
+        }).catch(e => console.log("音乐自动播放失败"));
+    }
+    // 4. 重置时间，开始游戏
+    sceneState = 0;
+    lastTime = Date.now();
+});
+
+// 音乐按钮控制
+musicBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (bgm.paused) {
+        bgm.play();
+        musicBtn.classList.add('playing');
+    } else {
+        bgm.pause();
+        musicBtn.classList.remove('playing');
+    }
+});
+
+// --- 适配 ---
+function resize() {
+    width = window.innerWidth;
+    height = window.innerHeight;
+    canvas.width = width;
+    canvas.height = height;
+    initStars();
+}
+window.addEventListener('resize', resize);
+
+// --- 粒子类 ---
+class TextParticle {
+    constructor(x, y) {
+        this.tx = x; this.ty = y;
+        this.x = Math.random() * width; this.y = Math.random() * height;
+        this.vx = 0; this.vy = 0;
+        this.color = `hsl(${Math.random()*360}, 100%, 50%)`;
+    }
+    update() {
+        let dx = this.tx - this.x; let dy = this.ty - this.y;
+        this.vx += dx * 0.05; this.vy += dy * 0.05;
+        this.vx *= 0.85; this.vy *= 0.85;
+        this.x += this.vx; this.y += this.vy;
+        // 倒计时震动
+        if (sceneState === 0 && countdownNum <= 5) {
+            this.x += (Math.random()-0.5) * (6 - countdownNum); 
+            this.y += (Math.random()-0.5) * (6 - countdownNum);
+        }
+    }
+    draw() { ctx.fillStyle = this.color; ctx.beginPath(); ctx.arc(this.x, this.y, 2, 0, Math.PI*2); ctx.fill(); }
+}
+
+class FireworkParticle {
+    constructor(x, y, color) {
+        this.x = x; this.y = y;
+        const angle = Math.random() * Math.PI * 2;
+        const speed = Math.random() * 6 + 2; 
+        this.vx = Math.cos(angle) * speed; this.vy = Math.sin(angle) * speed;
+        this.life = 1.0; this.decay = Math.random() * 0.015 + 0.01;
+        this.color = color; this.gravity = 0.1;
+    }
+    update() {
+        this.vx *= 0.95; this.vy *= 0.95; this.vy += this.gravity;
+        this.x += this.vx; this.y += this.vy; this.life -= this.decay;
+    }
+    draw() {
+        ctx.globalAlpha = this.life; ctx.fillStyle = this.color;
+        ctx.beginPath(); ctx.arc(this.x, this.y, 2.5, 0, Math.PI*2); ctx.fill();
+        ctx.globalAlpha = 1.0;
+    }
+}
+
+class Lantern {
+    constructor(text, isAuto = false) {
+        this.x = Math.random() * width;
+        this.y = height + Math.random() * 100;
+        this.text = text;
+        this.speed = Math.random() * 1.5 + 0.8; 
+        this.wobble = Math.random() * Math.PI * 2;
+        this.scale = Math.random() * 0.5 + 0.6; 
+        if (isAuto && Math.random() < 0.3) this.scale = 0.4; 
+        this.color = `hsla(${Math.random()*40 + 10}, 90%, 60%, 0.9)`;
+        this.isUser = false;
+    }
+    update() {
+        let currentSpeed = this.speed;
+        if (this.isUser) currentSpeed = 1.5; 
+        this.y -= currentSpeed * (this.scale * 0.8);
+        this.wobble += 0.03;
+        let wobbleAmp = 0.8; if (this.isUser) wobbleAmp = 0.2; 
+        this.x += Math.sin(this.wobble) * wobbleAmp; 
+    }
+    draw() {
+        ctx.save(); ctx.translate(this.x, this.y); ctx.scale(this.scale, this.scale); 
+        const gradient = ctx.createLinearGradient(0, 0, 0, 60);
+        gradient.addColorStop(0, 'rgba(255,255,255,0.9)');
+        gradient.addColorStop(0.4, this.color);
+        gradient.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = gradient; ctx.fillRect(-20, 0, 40, 60);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.6)"; ctx.beginPath(); ctx.ellipse(0, 0, 20, 8, 0, 0, Math.PI*2); ctx.fill();
+        if (this.text) {
+            ctx.fillStyle = "rgba(255,255,255,1)"; ctx.font = "bold 14px sans-serif";
+            if (this.isUser) ctx.font = "bold 16px sans-serif"; 
+            ctx.textAlign = "center"; ctx.fillText(this.text, 0, 40);
+        }
+        ctx.restore();
+    }
+}
+
+function initStars() {
+    stars = [];
+    for(let i=0; i<300; i++) {
+        stars.push({x: Math.random() * width, y: Math.random() * height, size: Math.random() * 2, blink: Math.random()});
+    }
+}
+
+function textToParticles(text, fontSize = 150) {
+    const offCanvas = document.createElement('canvas');
+    offCanvas.width = width; offCanvas.height = height;
+    const offCtx = offCanvas.getContext('2d');
+    offCtx.font = `bold ${fontSize}px sans-serif`;
+    offCtx.fillStyle = 'white'; offCtx.textAlign = 'center'; offCtx.textBaseline = 'middle';
+    offCtx.fillText(text, width/2, height/2);
+    const data = offCtx.getImageData(0,0,width,height).data;
+    const newParticles = []; const step = 8; 
+    for(let y=0; y<height; y+=step) {
+        for(let x=0; x<width; x+=step) {
+            if (data[(y*width+x)*4+3] > 128) newParticles.push({x, y});
+        }
+    }
+    return newParticles;
+}
+
+function updateCountdownDisplay() {
+    let text = countdownNum > 0 ? countdownNum : "2026"; 
+    if (sceneState === 1) text = "2026"; 
+    const targets = textToParticles(text.toString(), width<600?150:280);
+    if (particles.length < targets.length) {
+        for(let i=particles.length; i<targets.length; i++) particles.push(new TextParticle(width/2, height/2));
+    } else if (particles.length > targets.length) particles.splice(targets.length);
+    targets.sort(() => Math.random() - 0.5);
+    for(let i=0; i<particles.length; i++) {
+        particles[i].tx = targets[i].x; particles[i].ty = targets[i].y;
+        particles[i].color = countdownNum <= 3 ? '#ff0055' : `hsl(${Math.random()*60+180}, 100%, 70%)`; 
+        if(sceneState === 1) particles[i].color = '#FFD700'; 
+    }
+}
+
+function launchFirework() {
+    const x = Math.random() * width; const y = Math.random() * (height/2); 
+    const color = `hsl(${Math.random()*360}, 100%, 60%)`;
+    for(let i=0; i<60; i++) fireworks.push(new FireworkParticle(x, y, color));
+}
+
+function autoSpawnLanterns() {
+    if (Math.random() < 0.03) { 
+        const randomWish = defaultWishes[Math.floor(Math.random() * defaultWishes.length)];
+        lanterns.push(new Lantern(randomWish, true));
+    }
+}
+
+// --- 游戏循环 ---
+function loop() {
+    const now = Date.now();
+
+    // 绘制背景 (根据状态切换)
+    if (sceneState === 2) {
+        const grad = ctx.createLinearGradient(0, 0, 0, height);
+        grad.addColorStop(0, '#020024'); grad.addColorStop(1, '#090979');
+        ctx.fillStyle = grad; ctx.fillRect(0,0,width,height);
+    } else {
+        // 倒计时或等待阶段，黑色背景
+        ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fillRect(0,0,width,height);
+    }
+
+    // 绘制星星 (始终显示，作为等待界面的背景)
+    ctx.fillStyle = 'white';
+    stars.forEach(s => {
+        s.blink += 0.05; const opacity = Math.abs(Math.sin(s.blink));
+        ctx.globalAlpha = opacity; ctx.fillRect(s.x, s.y, s.size, s.size);
+    });
+    ctx.globalAlpha = 1.0;
+
+    // 如果还没开始 (sceneState == -1)，就只显示星空背景，不跑逻辑
+    if (sceneState === -1) {
+        requestAnimationFrame(loop);
+        return;
+    }
+
+    // 状态0: 倒计时
+    if (sceneState === 0) {
+        if (now - lastTime > 1000) {
+            countdownNum--; lastTime = now; updateCountdownDisplay();
+            if (countdownNum <= 0) { sceneState = 1; explosionTimer = Date.now(); }
+        }
+    }
+    // 状态1: 爆发
+    if (sceneState === 1) {
+        if (Math.random() < 0.15) launchFirework(); 
+        if (now - explosionTimer > 5000) {
+            sceneState = 2; particles = []; wishContainer.classList.add('visible');
+            for(let i=0; i<5; i++) lanterns.push(new Lantern("2026"));
+        }
+    }
+    // 状态2: 孔明灯
+    if (sceneState === 2) autoSpawnLanterns(); 
+
+    // 绘制所有元素
+    particles.forEach(p => { p.update(); p.draw(); });
+    for(let i=fireworks.length-1; i>=0; i--) {
+        fireworks[i].update(); fireworks[i].draw();
+        if (fireworks[i].life <= 0) fireworks.splice(i, 1);
+    }
+    const normalLanterns = []; const userLanterns = [];
+    for(let i=lanterns.length-1; i>=0; i--) {
+        lanterns[i].update();
+        if (lanterns[i].y < -200) lanterns.splice(i, 1);
+        else { if(lanterns[i].isUser) userLanterns.push(lanterns[i]); else normalLanterns.push(lanterns[i]); }
+    }
+    normalLanterns.forEach(l => l.draw()); userLanterns.forEach(l => l.draw());
+
+    requestAnimationFrame(loop);
+}
+
+// 许愿
+function makeWish() {
+    const text = wishInput.value.trim();
+    if (text) {
+        const l = new Lantern(text);
+        l.x = width / 2; l.y = height + 50; l.scale = 2.0; l.color = 'hsla(45, 100%, 60%, 1)'; l.isUser = true;
+        lanterns.push(l); wishInput.value = '';
+        for(let i=0; i<20; i++) fireworks.push(new FireworkParticle(width/2, height-50, '#FFD700'));
+    }
+}
+wishBtnSubmit.addEventListener('click', (e) => { e.stopPropagation(); makeWish(); });
+
+// 双击跳过
+window.addEventListener('dblclick', () => { if (sceneState === 0) countdownNum = 1; });
+
+resize(); initStars(); updateCountdownDisplay(); loop();
+
+</script>
+</body>
+</html>
